@@ -3,9 +3,6 @@
 Course project for **Cloud Native Applications on Kubernetes (LTAT.06.025)**, University of Tartu.
 Course materials: <https://k8s.cs.ut.ee/>
 
-> **This is a living document.** A new lab is published every week. Each week the code, the
-> manifests and this README are updated together. Sections marked *(planned)* are not done yet.
-
 ---
 
 ## 1. Purpose
@@ -21,32 +18,42 @@ By the end of the course we want to be able to:
 - install and administrate a multi-node Kubernetes cluster
 - deploy stateless and stateful workloads, configuration and secrets
 - expose services safely (Services, Gateway API, NetworkPolicies)
-- manage storage, resources/QoS, CI/CD, monitoring, upgrades and security *(planned, later weeks)*
+- run persistent, replicated storage
+- keep workloads healthy and place them deliberately (probes, scheduling rules)
+- package the application with Helm and deploy it automatically with CI/CD
+- monitoring, upgrades, operators and security *(planned, later weeks)*
 
 ## 2. The problem we solve (use case)
 
-Electricity on the Estonian market has a different price every hour, and next-day prices are
-published in advance. The question the application answers:
+Electricity on the Estonian market has a different price for every time slot, and next-day prices
+are published in advance. The question the application answers:
 
-> "I want to run a device for N hours (for example 4 h). When in the next 24 hours is it
-> cheapest to do so?" Example answer: `02:00 - 06:00`.
+> "I want to run a device for N hours (for example 3 h). When tomorrow is it cheapest to do so?"
+> Example answer: `03:30 - 06:30`, total price `292.49`.
 
 ### Application components
 
 | Component | Role | Status |
 |---|---|---|
-| **Price fetcher** | Scheduled job that fetches next-day Estonian (`ee`) prices from the Elering API (`dashboard.elering.ee/api/nps/price/csv`) | Implemented |
-| **History server** | HTTP API that stores price data in Garage (S3 storage) and serves it as JSON (`GET/POST /api/prices?day=YYYY-MM-DD`) | Implemented |
-| **Garage** | Lightweight S3-compatible object storage, bucket `price-data`; data now persists on Longhorn volumes | Deployed, persistent |
-| **Application server** | Computes the cheapest time window for a requested duration | *(planned)* |
+| **Price fetcher** | Kubernetes CronJob (daily, 12:00 UTC) that fetches tomorrow's Estonian (`ee`) prices from the Elering JSON API and POSTs them to the history server. Uses the `Europe/Tallinn` time zone, so it is correct in summer and winter time | Implemented |
+| **History server** | HTTP API that stores price data in Garage and serves it as JSON (`GET/POST /api/prices?day=YYYY-MM-DD`, health check `/health`) | Implemented |
+| **Garage** | Lightweight S3-compatible object storage, bucket `price-data`, data persisted on Longhorn volumes | Deployed, persistent |
+| **Application server** | Finds the cheapest continuous period of N hours for a day (`GET /api/optimal-prices/?length=N&day=YYYY-MM-DD`, health check `/api/health`) | Implemented |
 | **Front-end** | Web UI for users | *(planned)* |
+
+Elering now publishes prices in **15-minute steps** (96 values per day). The application server
+detects the step size from the timestamps, so a 3-hour request means 12 consecutive values, and
+the cheapest window can start at a quarter hour (for example 11:45).
 
 ### Data flow
 
 ```
-Elering API --> price-fetcher (CronJob) --POST JSON--> history-server --S3 API--> Garage (bucket: price-data)
-                                                              ^
-                                       application server / front-end (planned) read from here
+                        (daily CronJob)
+Elering API --> price-fetcher --POST JSON--> history-server --S3 API--> Garage (bucket: price-data)
+                                                   ^
+                                                   | GET /api/prices
+user --GET /api/optimal-prices--> application-server
+         (ClusterIP, or NodePort 30080 in lab8)
 ```
 
 ## 3. Infrastructure and tooling
@@ -55,26 +62,50 @@ Elering API --> price-fetcher (CronJob) --POST JSON--> history-server --S3 API--
 |---|---|
 | **Virtual machines** | ETAIS cloud (<https://minu.etais.ee>), the university-provided Estonian research/education cloud |
 | **OS** | CentOS (image `centos10`), flavor `g5.r8c4`, 100 GB system volume |
-| **Access** | SSH key-based login as user `centos`; VM is reachable only from the University network / VPN |
-| **Checking / scoring** | Automated scoring server (<https://scoring.k8s.cs.ut.ee>, Nagios-based). The VM registers itself with it through a `consul` agent, and a `scoring` user with SSH key + sudo lets it probe the environment |
+| **Access** | SSH key-based login as user `centos`; VMs are reachable only from the University network / VPN |
+| **Checking / scoring** | Automated scoring server (<https://scoring.k8s.cs.ut.ee>, Nagios-based). The VM registers itself through a `consul` agent, and a `scoring` user with SSH key + sudo lets it probe the environment |
 | **Identity file** | `/etc/identity` links the VM name to the student number |
 | **Container runtime** | `containerd`, with `nerdctl` as Docker-like CLI |
 | **Image building** | `buildah` |
-| **Cluster** | Kubernetes installed with `kubeadm` (version pinned by the course), 1 control-plane node (also schedulable) + 2 workers |
+| **Cluster** | Kubernetes installed with `kubeadm`, 1 control-plane node `movsumov` (also schedulable) + 2 workers `movsumov-worker-a`, `movsumov-worker-b` |
 | **CNI / networking** | Cilium (with Hubble UI for traffic visibility), Gateway API |
-| **Storage** | Garage (S3-compatible object storage) running on **Longhorn** replicated block volumes (2 replicas); local PersistentVolume was used first as a learning step |
-| **Registry** | Docker Hub (images must be reachable from all nodes), pulled through the university mirror `registry.hpc.ut.ee/mirror/` |
-| **Client tools** | `kubectl`, `jq`, optionally `k9s` / Lens |
+| **Storage** | **Longhorn** replicated block volumes (2 replicas); a local PersistentVolume was used first as a learning step |
+| **Registry** | Docker Hub (`tofiqmovsumov/...`), pulled through the university mirror `registry.hpc.ut.ee/mirror/` |
+| **Packaging** | **Helm 4**: the whole application is one chart, `electricity_calculator` |
+| **CI/CD** | **GitLab** (<https://gitlab.cs.ut.ee>, private project `movsumov/electricity-calculator-chart`) with a GitLab runner running inside our own cluster |
+| **Client tools** | `kubectl`, `helm`, `jq`, optionally `k9s` / Lens |
+
+### Container images
+
+| Image | Tag | Used by |
+|---|---|---|
+| `tofiqmovsumov/price-fetcher-script` | `1.0.1` | price-fetcher CronJob |
+| `tofiqmovsumov/history-server` | `1.0.0` | history-server Deployment |
+| `tofiqmovsumov/application-server` | `1.0.0` | application-server Deployment |
+| `dxflrs/garage` | `v2.4.1` | Garage StatefulSet |
+
+We always use fixed version tags, not `latest`. Changing code means building a **new tag** and
+updating the manifest or `values.yaml`.
 
 ### Namespaces
 
 | Namespace | Purpose |
 |---|---|
-| `production` | The real application components (price-fetcher, history-server, Garage). **This is what the scoring system checks.** |
-| `test` | Experiments (nginx, PostgreSQL headless-service test) |
-| `default` | echoserver test pod, Gateway test |
+| `production` | Hand-written manifests of the full application: price-fetcher, history-server, application-server, Garage. Checked by the scoring system |
+| `lab8` | The same application installed as the Helm release `electricity-calculator`, updated by the GitLab pipeline. Has its own Garage |
+| `gitlab-ci` | GitLab runner (Helm release `gitlab-runner`) |
+| `test` | Experiments: nginx, PostgreSQL headless-service test, Helm release `nginx-release` (sample chart) |
+| `default` | echoserver Deployment (with probes and node affinity), `echoserver-2` (pod anti-affinity), Gateway test |
 | `longhorn-system` | Longhorn storage system (managers, UI, CSI) |
 | `storage` | Longhorn test workload (`writer-pod` + `longhorn-pvc`) |
+
+### Scheduling and health
+
+- Worker `movsumov-worker-a` carries the label `custom-role=worker`. history-server and
+  echoserver use **node affinity** to run only there.
+- `echoserver-2` uses **pod anti-affinity**, so it never shares a node with echoserver.
+- history-server and application-server have **liveness and readiness probes**: Kubernetes
+  restarts them if they stop answering, and the Service only sends traffic to ready Pods.
 
 ## 4. Essential files (on the CentOS VM, `~/`)
 
@@ -84,31 +115,31 @@ Elering API --> price-fetcher (CronJob) --POST JSON--> history-server --S3 API--
 | `kubeadm-config.yaml` | `kubeadm init` configuration (control-plane endpoint, pod/service subnets, containerd socket, systemd cgroup driver) |
 | `cni-plugins-linux-amd64-v1.9.1.tgz` | CNI plugins needed by `nerdctl`/containerd networking |
 | `nerdctl-2.3.5-linux-amd64.tar.gz` | `nerdctl` CLI binary archive |
+| `get_helm.sh` | Helm 4 install script |
+| `/etc/nerdctl/nerdctl.toml`, `/etc/nerdctl-cni/` | nerdctl network config kept outside Cilium's folder (see Known issues) |
 
 ### Containerization
 | File / folder | Purpose |
 |---|---|
 | `dockerfile_lab/` (`Dockerfile`, `server.py`, `my.server.tar`) | Small Flask demo used to learn building images and exporting them as a tar |
-| `Dockerfile` | Image for the price fetcher |
-| `fetch_prices.py` | The price-fetcher script (Elering API, posts to the history server) |
-| `cronjobs` | Cron schedule file used when the fetcher ran as a cron-in-container |
-| `price-fetcher.tar` | Exported image archive of the price fetcher |
+| `price-fetcher/` (`fetch_prices.py`, `Dockerfile`) | **Current** price-fetcher source, image `price-fetcher-script:1.0.1` |
+| `Dockerfile`, `fetch_prices.py` (in `~`) | Older price-fetcher version, kept for history only |
+| `cronjobs`, `price-fetcher.tar` | Cron-in-container version and its exported image (Lab 2 registry check) |
 
-### Kubernetes manifests
+### Kubernetes manifests (`production` and test namespaces)
 | File | Purpose |
 |---|---|
-| `pod.yaml` | echoserver Pod + ClusterIP Service (first cluster smoke test) |
+| `pod.yaml` | First echoserver Pod + ClusterIP Service (only the Service is still used; do not re-apply the Pod) |
+| `echoserver-deployment.yaml` | echoserver as a Deployment with liveness/readiness probes and node affinity |
+| `echoserver-2-deployment.yaml` | Second echoserver with pod anti-affinity |
 | `echoserver-nodeport.yaml` | echoserver exposed as NodePort |
 | `echoserver-gateway-route.yaml` | Gateway + HTTPRoute exposing echoserver via Cilium Gateway API |
-| `pod-nginx.yaml`, `deployment-nginx.yaml` | nginx as bare Pod vs. managed Deployment (to see the lifecycle difference) |
-| `deployment-price-fetcher.yaml` | price-fetcher as a Deployment (cron inside the container) |
-| `configmap-cron-schedule.yaml` | Cron schedule as a ConfigMap mounted into the container |
-| `cronjob-price-fetcher.yaml` | price-fetcher as a proper Kubernetes **CronJob** (final form) |
-| `garage.toml` | Garage configuration (stored in a Secret) |
-| `statefulset-garage.yaml` | Garage StatefulSet. Now uses a `volumeClaimTemplates` entry (`garage-storage`, StorageClass `longhorn`, 1Gi) with `meta` and `data` mounted via `subPath` |
-| `longhorn.yaml` | Longhorn 1.13.0 manifest, StorageClass edited to `numberOfReplicas: "2"` |
-| StorageClass / PV / PVC manifests (`local-storage`, `garage-pv-0`, `garage-pvc-0`) | Local-volume step that preceded Longhorn; kept for reference |
-| `writer-pod` manifest (namespace `storage`) | Test Pod proving data survives on a Longhorn volume |
+| `pod-nginx.yaml`, `deployment-nginx.yaml` | nginx as bare Pod vs. managed Deployment |
+| `deployment-price-fetcher.yaml`, `configmap-cron-schedule.yaml` | Earlier price-fetcher forms (cron inside a Deployment) |
+| `cronjob-price-fetcher.yaml` | price-fetcher CronJob (final form, image `1.0.1`, env `HISTORY_SERVER_URI`) |
+| `garage.toml`, `statefulset-garage.yaml` | Garage config (stored in a Secret) and StatefulSet using a Longhorn `volumeClaimTemplates` volume |
+| `storage-class.yaml`, `pv-garage.yaml`, `pvc-garage.yaml` | Local-volume step that preceded Longhorn; kept for reference |
+| `writer-pod.yaml` | Longhorn test Pod in `storage`, pinned to the control-plane node and kept running |
 | `postgres-statefulset.yaml`, `postgres-service.yaml` | PostgreSQL StatefulSet + headless Service (networking experiment) |
 | `network-policy.yaml` | Example NetworkPolicy for echoserver |
 | `garage-network-policy.yaml` | Only the history-server may talk to Garage |
@@ -116,34 +147,62 @@ Elering API --> price-fetcher (CronJob) --POST JSON--> history-server --S3 API--
 ### History server (`history-server/`)
 | File | Purpose |
 |---|---|
-| `app.py` | HTTP API (reads/writes price data in Garage via Boto3) |
-| `requirements.txt` | Python dependencies |
-| `Dockerfile` | Image build for the history server |
-| `history-server.yaml` | Deployment + Service for the history server |
+| `app.py`, `requirements.txt`, `Dockerfile` | HTTP API (Boto3 to Garage) and its image build |
+| `history-server.yaml` | Deployment + Service. Probes on `/health` port 8080, node affinity `custom-role=worker` |
 | `garage-svc.yaml` | ClusterIP Service for Garage |
-| `price-data-secret.yaml` | Secret with Garage access key / secret key |
+| `price-data-secret.yaml` | Secret with the Garage access key / secret key |
 
-> **Security note:** `garage.toml` and `price-data-secret.yaml` contain secrets (`rpc_secret`,
-> `admin_token`, access keys). **Never commit them to a public repository.** Add them to
-> `.gitignore` or commit templates with placeholders instead.
+### Application server (`application-server/`)
+| File | Purpose |
+|---|---|
+| `app.py`, `requirements.txt`, `Dockerfile` | Flask API: health check and sliding-window search for the cheapest period |
+| `application-server.yaml` | Deployment (labels `app`, `microservice`, `app-version: "1.0"`, `containerPort: 8080`, probes) + ClusterIP Service on port 80 |
+
+### Helm and CI/CD
+| File / folder | Purpose |
+|---|---|
+| `sample/` | Practice chart (`helm create`), installed as `nginx-release` in `test` |
+| `electricity-calculator-chart/` | **Git repository** pushed to GitLab. Contains the `electricity_calculator/` chart and `.gitlab-ci.yml`. Edit the chart here |
+| `electricity_calculator/` (in `~`) | First working copy of the chart, superseded by the git repository |
+| `gitlab-runner-role.yaml` | Role `admin-role` and token Secret for the `gitlab-runner` service account (rights only in `lab8`) |
+| `gitlab-runner.kubeconfig` | Kubeconfig for that service account, stored in GitLab as the File variable `KUBECONFIG` |
+| `custom-values.yaml` | Values for the GitLab runner Helm chart (GitLab URL, runner token, GitLab address pinning) |
+
+The chart `electricity_calculator/` contains:
+
+| File | Purpose |
+|---|---|
+| `Chart.yaml` | Chart name and versions |
+| `values.yaml` | All settings in one place: images and tags, ports, resources, cron schedule, Garage secrets, `nodePortNumber: 30080` |
+| `templates/` | Garage (Secret, ConfigMap, StatefulSet, Service), history-server and application-server (Deployment + Service each), application-server NodePort Service, price-fetcher CronJob |
+
+Garage in the chart starts with `--single-node --default-bucket`, so it creates its own layout,
+bucket and access key at startup. No manual `garage layout` or `garage bucket` commands are needed.
+
+> **Security note:** these files contain secrets and must never go into a public repository:
+> `garage.toml`, `history-server/price-data-secret.yaml`, the chart's `values.yaml` (Garage keys;
+> the GitLab project is private for this reason), `gitlab-runner.kubeconfig` and
+> `custom-values.yaml` (runner token).
 
 ## 5. What we have achieved so far
 
 - Personal VM created in ETAIS, reachable over SSH, registered with the scoring server
   (consul, firewall/security groups, `scoring` user, root password, `/etc/identity`).
-- Price fetching implemented and automated (first with cron on the VM, then in a container).
 - Application containerized with `buildah`, run with `containerd`/`nerdctl`, local registry tested.
 - Working multi-node Kubernetes cluster (control plane + 2 workers) with Cilium networking
   and Hubble UI.
 - Workloads in use: Pod, Deployment, ConfigMap, Secret, CronJob, StatefulSet.
-- Garage object storage running in `production`, with the `price-data` bucket and an API key.
-- History server implemented, containerized and deployed behind a ClusterIP Service;
-  price-fetcher CronJob posts data to it.
+- The full application works end to end: the fetcher stores tomorrow's prices daily, the history
+  server keeps them in Garage, and the application server answers "when is it cheapest?".
 - Networking: ClusterIP, NodePort and headless Services, Gateway API (Cilium) and
   NetworkPolicies (including isolating Garage).
-- Storage: showed that `emptyDir` loses data when a Pod is replaced, then fixed it with a local
-  PersistentVolume, and finally migrated Garage to **Longhorn** (installed with `longhornctl`
-  preflight checks) so the price data survives Pod restarts and is replicated across nodes.
+- Storage: Garage data survives Pod restarts and is replicated across nodes on Longhorn.
+- Reliability: liveness and readiness probes, and deliberate Pod placement with node selectors,
+  node affinity and pod anti-affinity.
+- Packaging: the whole application is a Helm chart that installs and works with one command.
+- CI/CD: every push to `main` on GitLab runs a pipeline in our own cluster:
+  **test** (`helm lint`) → **deploy** (`helm upgrade` into `lab8`) → **validate**
+  (curl the application server on NodePort 30080, expect HTTP 200).
 
 ## 6. Roadmap (course topics)
 
@@ -155,31 +214,82 @@ Elering API --> price-fetcher (CronJob) --POST JSON--> history-server --S3 API--
 | 4 | Workloads, configuration, secrets | Done |
 | 5 | Services, Gateway API, networking | Done |
 | 6 | Storage and database management (PV/PVC, Longhorn) | Done |
-| 7 | Container lifecycle, QoS | *(planned)* |
-| 8 | CI/CD | *(planned)* |
-| 9-14 | Monitoring/logging, upgrades and operators, architecture patterns, cluster administration, security, summary | *(planned)* |
+| 7 | Container lifecycle (probes, scheduling), application server | Done |
+| 8 | CI/CD with Helm and GitLab | Done |
+| 9 | Monitoring, logging, tracing | *(planned)* |
+| 10-14 | Upgrades and operators, architecture patterns, cluster administration, security, summary | *(planned)* |
 
-## 7. Useful commands
+## 7. Known issues and lessons learned
+
+**nerdctl containers stopped starting (Lab 2 checks red).**
+Cilium owns `/etc/cni/net.d/` and renames other CNI configs to `*.cilium_bak`. nerdctl then failed
+with `subnet 10.4.0.0/24 overlaps`. Fix: nerdctl's config lives in `/etc/nerdctl-cni/`, set via
+`cni_netconfpath` in `/etc/nerdctl/nerdctl.toml`. The `registry` container (holding
+`price-fetcher-service:latest`) must stay running for the Lab 2 checks.
+
+**Garage stored nothing after the Longhorn migration.**
+A new volume means an empty Garage. `garage layout assign` needs the **node ID** from
+`garage status` (for example `3fd2e610aacf0de1`), not the Pod name. Without a layout, every
+request fails with `Layout not ready` and the history server returns `null`. After a new key is
+created, `price-data-secret` must be updated and history-server restarted.
+
+**The fetcher ran but saved nothing.**
+The CronJob was still using an old image without the POST code. What runs in the cluster is the
+image tag, not the file on disk: new code needs a new tag (`1.0.1`). The fetcher now exits with an
+error if Elering has no data or the POST fails, so failures are visible.
+
+**Time zones.**
+Hard-coded `21:00 UTC` is Estonian midnight only in summer. Use `ZoneInfo("Europe/Tallinn")`.
+
+**A Lab 6 check turned red days later.**
+`writer-pod` was a bare Pod: once deleted, nothing recreated it. It is now recreated from
+`writer-pod.yaml`, pinned to the control-plane node, with an endless sleep loop.
+
+**GitLab pipeline stuck in "pending".**
+The runner logged `no route to host` for `172.17.66.72`: cluster DNS sometimes returned an
+unreachable internal address for `gitlab.cs.ut.ee`. Fix in `custom-values.yaml`: pin the public
+address `193.40.155.34` with `hostAliases` (runner Pod) and `runners.kubernetes.host_aliases`
+(job Pods).
+
+**General rules.**
+- Read the real error (`kubectl logs`, `kubectl describe`, `journalctl`) before changing anything.
+- Check the scoring page after every lab: later labs can break earlier checks.
+- A green check does not always mean the system works end to end; test the data flow.
+
+## 8. Useful commands
 
 ```bash
 # Cluster state
-kubectl get nodes
-kubectl get pods -A
+kubectl get nodes --show-labels
+kubectl get pods -A -o wide
 kubectl get all -n production
 
-# Application
-kubectl get cronjob -n production
-kubectl create job --from=cronjob/price-fetcher price-fetcher-manual -n production
-kubectl logs -l job-name=price-fetcher-manual -n production
+# Application (production)
+kubectl create job --from=cronjob/price-fetcher pf-manual -n production
+kubectl logs -l job-name=pf-manual -n production
+HS_IP=$(kubectl get svc history-server -n production -o jsonpath='{.spec.clusterIP}')
+curl "http://$HS_IP/api/prices?day=$(date -d tomorrow +%F)"
+AS_IP=$(kubectl get svc application-server -n production -o jsonpath='{.spec.clusterIP}')
+curl "http://$AS_IP/api/optimal-prices/?length=3&day=$(date -d tomorrow +%F)"
 
 # Garage
+kubectl exec -n production garage-0 -- /garage status
 kubectl exec -n production garage-0 -- /garage bucket info price-data
 
 # Storage
 kubectl get storageclass
 kubectl get pvc -A
-kubectl get pods -n longhorn-system
+
+# Helm
+helm list -A
+helm history electricity-calculator -n lab8
+helm rollback electricity-calculator <revision> -n lab8
+
+# CI/CD
+kubectl logs -n gitlab-ci deploy/gitlab-runner --tail=30
+curl http://172.17.91.89:30080/api/health
 
 # Network / health
 cilium status
+sudo nerdctl ps
 ```
