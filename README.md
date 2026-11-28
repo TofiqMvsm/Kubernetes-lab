@@ -2,7 +2,6 @@
 
 Course project for **Cloud Native Applications on Kubernetes (LTAT.06.025)**, University of Tartu.
 Course materials: <https://k8s.cs.ut.ee/>
-
 ---
 
 ## 1. Purpose
@@ -107,7 +106,54 @@ updating the manifest or `values.yaml`.
 - history-server and application-server have **liveness and readiness probes**: Kubernetes
   restarts them if they stop answering, and the Service only sends traffic to ready Pods.
 
-## 4. Essential files (on the CentOS VM, `~/`)
+## 4. Repository layout
+
+The working copy lives on the control-plane VM. This repository holds the code and manifests,
+without secrets or large archives.
+
+```
+.
+├── README.md
+├── .gitignore
+├── kubeadm-config.yaml                  # cluster initialisation
+├── pod.yaml                             # first echoserver Pod + ClusterIP Service
+├── echoserver-deployment.yaml           # echoserver with probes and node affinity
+├── echoserver-2-deployment.yaml         # echoserver with pod anti-affinity
+├── echoserver-nodeport.yaml             # echoserver as NodePort
+├── echoserver-gateway-route.yaml        # Gateway + HTTPRoute (Cilium Gateway API)
+├── pod-nginx.yaml, deployment-nginx.yaml
+├── deployment-price-fetcher.yaml        # earlier fetcher form (cron inside a Deployment)
+├── configmap-cron-schedule.yaml         # cron schedule as a ConfigMap
+├── cronjob-price-fetcher.yaml           # price-fetcher CronJob (production)
+├── statefulset-garage.yaml              # Garage on a Longhorn volume
+├── storage-class.yaml, pv-garage.yaml, pvc-garage.yaml   # local-volume step before Longhorn
+├── writer-pod.yaml                      # Longhorn test Pod
+├── postgres-statefulset.yaml, postgres-service.yaml      # headless Service experiment
+├── network-policy.yaml                  # example NetworkPolicy
+├── garage-network-policy.yaml           # only history-server may reach Garage
+├── gitlab-runner-role.yaml              # RBAC for the CI service account (lab8 only)
+├── price-fetcher/                       # fetch_prices.py, Dockerfile
+├── history-server/                      # app.py, Dockerfile, requirements.txt, history-server.yaml, garage-svc.yaml
+├── application-server/                  # app.py, Dockerfile, requirements.txt, application-server.yaml
+└── helm/
+    ├── sample/                          # practice chart (nginx-release)
+    ├── electricity_calculator/          # Helm chart of the whole application
+    └── gitlab-ci.yml                    # CI pipeline (named .gitlab-ci.yml in the GitLab repo)
+```
+
+### Secrets that are not in this repository
+
+These are created on the VM only. Anyone reproducing the setup has to create their own:
+
+| What | How to create it |
+|---|---|
+| `garage-secret` (Garage config with `rpc_secret`, `admin_token`) | Write `garage.toml` with secrets from `openssl rand -hex 32` and `openssl rand -base64 32`, then `kubectl create secret generic garage-secret --from-file=garage.toml -n production` |
+| `history-server/price-data-secret.yaml` | Secret with `ACCESS_KEY` and `SECRET_KEY` from `kubectl exec -n production garage-0 -- /garage key info price-fetcher-key --show-secret` |
+| Garage keys in `helm/electricity_calculator/values.yaml` | Stored here as `CHANGE_ME`. Replace with `openssl rand -hex 32` (secrets) and `GK$(openssl rand -hex 12)` (access key) before `helm install` |
+| `gitlab-runner.kubeconfig` | Built from the `gitlab-runner-token` Secret in `lab8`; stored in GitLab as the File variable `KUBECONFIG` |
+| `custom-values.yaml` (GitLab runner) | Contains the `glrt-` runner token from GitLab |
+
+## 5. Essential files (on the CentOS VM, `~/`)
 
 ### Cluster setup
 | File | Purpose |
@@ -184,7 +230,7 @@ bucket and access key at startup. No manual `garage layout` or `garage bucket` c
 > the GitLab project is private for this reason), `gitlab-runner.kubeconfig` and
 > `custom-values.yaml` (runner token).
 
-## 5. What we have achieved so far
+## 6. What we have achieved so far
 
 - Personal VM created in ETAIS, reachable over SSH, registered with the scoring server
   (consul, firewall/security groups, `scoring` user, root password, `/etc/identity`).
@@ -204,7 +250,7 @@ bucket and access key at startup. No manual `garage layout` or `garage bucket` c
   **test** (`helm lint`) → **deploy** (`helm upgrade` into `lab8`) → **validate**
   (curl the application server on NodePort 30080, expect HTTP 200).
 
-## 6. Roadmap (course topics)
+## 7. Roadmap (course topics)
 
 | Week | Topic | Status |
 |---|---|---|
@@ -219,7 +265,7 @@ bucket and access key at startup. No manual `garage layout` or `garage bucket` c
 | 9 | Monitoring, logging, tracing | *(planned)* |
 | 10-14 | Upgrades and operators, architecture patterns, cluster administration, security, summary | *(planned)* |
 
-## 7. Known issues and lessons learned
+## 8. Known issues and lessons learned
 
 **nerdctl containers stopped starting (Lab 2 checks red).**
 Cilium owns `/etc/cni/net.d/` and renames other CNI configs to `*.cilium_bak`. nerdctl then failed
@@ -256,7 +302,7 @@ address `193.40.155.34` with `hostAliases` (runner Pod) and `runners.kubernetes.
 - Check the scoring page after every lab: later labs can break earlier checks.
 - A green check does not always mean the system works end to end; test the data flow.
 
-## 8. Useful commands
+## 9. Useful commands
 
 ```bash
 # Cluster state
