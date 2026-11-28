@@ -1,0 +1,38 @@
+stages:
+  - test
+  - deploy
+  - validate
+
+image:
+  name: "registry.hpc.ut.ee/mirror/alpine/helm:4.3.1"
+  entrypoint: [""]
+
+Lint Helm chart:
+  stage: test
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - helm lint electricity_calculator/
+
+Upgrade electricity-calculator release:
+  stage: deploy
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  script:
+    - helm upgrade electricity-calculator electricity_calculator/ --namespace lab8
+
+Check the application server NodePort:
+  stage: validate
+  image:
+    name: "registry.hpc.ut.ee/mirror/curlimages/curl:latest"
+    entrypoint: [""]
+  rules:
+    - if: '$CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH'
+  variables:
+    NODE_IP: "172.17.91.89"
+    NODE_PORT: "30080"
+  script:
+    - sleep 10
+    - STATUS=$(curl -s -o /dev/null -w "%{http_code}" --max-time 10 "http://${NODE_IP}:${NODE_PORT}/api/health")
+    - echo "Application server returned HTTP ${STATUS}"
+    - test "$STATUS" = "200"

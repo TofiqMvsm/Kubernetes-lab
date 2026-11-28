@@ -1,0 +1,17 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: "nginx-chart"
+  labels:
+    app: nginx-chart
+    helm.sh/chart: sample
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - port: {{ .Values.service.port }}
+      targetPort: http
+      protocol: TCP
+      name: http
+  selector:
+    app: nginx-chart
+    helm.sh/chart: sample

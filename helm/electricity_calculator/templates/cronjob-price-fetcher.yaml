@@ -1,0 +1,30 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: price-fetcher
+  labels:
+    {{- with .Values.common.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    microservice: price-fetcher
+spec:
+  timeZone: {{ .Values.priceFetcher.timezone | quote }}
+  schedule: {{ .Values.priceFetcher.schedule | quote }}
+  jobTemplate:
+    spec:
+      template:
+        metadata:
+          labels:
+            {{- with .Values.common.labels }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+            microservice: price-fetcher
+        spec:
+          containers:
+          - name: price-fetcher
+            image: "{{ .Values.common.imageRegistry }}/{{ .Values.priceFetcher.image.repository }}:{{ .Values.priceFetcher.image.tag }}"
+            imagePullPolicy: {{ .Values.common.imagePullPolicy }}
+            env:
+            - name: HISTORY_SERVER_URI
+              value: "http://history-server:{{ .Values.historyServer.service.port }}"
+          restartPolicy: OnFailure

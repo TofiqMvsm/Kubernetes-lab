@@ -2,8 +2,7 @@ apiVersion: apps/v1
 kind: StatefulSet
 metadata:
   name: garage
-  labels:
-    app: garage
+  namespace: production
 spec:
   selector:
     matchLabels:
@@ -17,31 +16,38 @@ spec:
     spec:
       containers:
       - name: garage
-        image: registry.hpc.ut.ee/mirror/dxflrs/garage:v2.4.1 #
+        image: registry.hpc.ut.ee/mirror/dxflrs/garage:v2.4.1
         command: ["/garage"]
-        args: #
+        args:
         - server
         ports:
-        - containerPort: 3900 #
+        - containerPort: 3900
           hostPort: 3900
-        - containerPort: 3901 #
+        - containerPort: 3901
           hostPort: 3901
-        - containerPort: 3903 #
+        - containerPort: 3903
           hostPort: 3903
-        volumeMounts: #
+        volumeMounts:
         - name: garage-config
           mountPath: /etc/garage.toml
           subPath: garage.toml
           readOnly: true
-        - name: garage-meta
+        - name: garage-storage
           mountPath: /var/lib/garage/meta
-        - name: garage-data
+          subPath: meta
+        - name: garage-storage
           mountPath: /var/lib/garage/data
-      volumes: #
-        - name: garage-config
-          secret:
-            secretName: garage-secret
-        - name: garage-meta
-          emptyDir: {} #
-        - name: garage-data
-          emptyDir: {}
+          subPath: data
+      volumes:
+      - name: garage-config
+        secret:
+          secretName: garage-secret
+  volumeClaimTemplates:
+  - metadata:
+      name: garage-storage
+    spec:
+      accessModes: [ "ReadWriteOnce" ]
+      storageClassName: "longhorn"
+      resources:
+        requests:
+          storage: 1Gi

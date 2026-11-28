@@ -1,0 +1,59 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: history-server
+  labels:
+    {{- with .Values.common.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    microservice: history-server
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      microservice: history-server
+  template:
+    metadata:
+      labels:
+        {{- with .Values.common.labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        microservice: history-server
+    spec:
+      containers:
+      - name: history-server
+        image: "{{ .Values.common.imageRegistry }}/{{ .Values.historyServer.image.repository }}:{{ .Values.historyServer.image.tag }}"
+        imagePullPolicy: {{ .Values.common.imagePullPolicy }}
+        ports:
+        - containerPort: {{ .Values.historyServer.containerPort }}
+        livenessProbe:
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: {{ .Values.historyServer.containerPort }}
+            path: /health
+        readinessProbe:
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: {{ .Values.historyServer.containerPort }}
+            path: /health
+        env:
+        - name: GARAGE_URI
+          value: "http://garage:3900"
+        - name: ACCESS_KEY
+          valueFrom:
+            secretKeyRef:
+              name: garage-secrets
+              key: accessKey
+        - name: SECRET_KEY
+          valueFrom:
+            secretKeyRef:
+              name: garage-secrets
+              key: secretKey
+        {{- with .Values.historyServer.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}

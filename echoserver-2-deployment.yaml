@@ -1,0 +1,31 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echoserver-2
+spec:
+  selector:
+    matchLabels:
+      app: echoserver-2
+  template:
+    metadata:
+      labels:
+        app: echoserver-2
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+          - labelSelector:
+              matchExpressions:
+              - key: app
+                operator: In
+                values:
+                - echoserver
+            topologyKey: "kubernetes.io/hostname"
+      containers:
+      - name: echoserver
+        image: registry.hpc.ut.ee/mirror/ealen/echo-server:latest
+        ports:
+        - containerPort: 80
+        env:
+        - name: PORT
+          value: "80"

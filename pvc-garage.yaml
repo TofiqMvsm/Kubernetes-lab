@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: garage-pvc-0
+  namespace: production
+spec:
+  storageClassName: local-storage
+  selector:
+    matchLabels:
+      app: garage
+      ver: garage-pv-v1-0
+  accessModes:
+    - ReadWriteOnce
+  resources:
+    requests:
+      storage: 1Gi

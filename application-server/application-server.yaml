@@ -1,0 +1,68 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application-server
+  namespace: production
+  labels:
+    app: electricity-calculator
+    microservice: application-server
+    app-version: "1.0"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: electricity-calculator
+      microservice: application-server
+  template:
+    metadata:
+      labels:
+        app: electricity-calculator
+        microservice: application-server
+        app-version: "1.0"
+    spec:
+      containers:
+      - name: application-server
+        image: tofiqmovsumov/application-server:1.0.0
+        ports:
+        - containerPort: 8080
+        env:
+        - name: HISTORY_SERVER_URI
+          value: "http://history-server.production.svc.cluster.local:80"
+        resources:
+          requests:
+            memory: "128Mi"
+            cpu: "100m"
+          limits:
+            memory: "256Mi"
+            cpu: "200m"
+        livenessProbe:
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: 8080
+            path: /api/health
+        readinessProbe:
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: 8080
+            path: /api/health
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: application-server
+  namespace: production
+  labels:
+    app: electricity-calculator
+    microservice: application-server
+spec:
+  type: ClusterIP
+  selector:
+    app: electricity-calculator
+    microservice: application-server
+  ports:
+  - port: 80
+    targetPort: 8080

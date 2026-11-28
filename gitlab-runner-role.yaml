@@ -1,0 +1,34 @@
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: admin-role
+  namespace: lab8
+rules:
+- apiGroups:
+  - ""
+  - extensions
+  - apps
+  - batch
+  - autoscaling
+  - networking.k8s.io
+  - rbac.authorization.k8s.io
+  - policy
+  resources:
+  - '*'
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gitlab-runner-token
+  namespace: lab8
+  annotations:
+    kubernetes.io/service-account.name: gitlab-runner
+type: kubernetes.io/service-account-token

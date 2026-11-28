@@ -1,0 +1,44 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: echoserver
+spec:
+  selector:
+    matchLabels:
+      app: echoserver
+  template:
+    metadata:
+      labels:
+        app: echoserver
+    spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: custom-role
+                operator: In
+                values:
+                - worker
+      containers:
+      - name: echoserver
+        image: registry.hpc.ut.ee/mirror/ealen/echo-server:latest
+        ports:
+        - containerPort: 80
+        env:
+        - name: PORT
+          value: "80"
+        livenessProbe:
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: 80
+            path: /
+        readinessProbe:
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: 80
+            path: /

@@ -5,3 +5,10 @@
 
 # Ignore Kubernetes secrets containing live credentials
 history-server/price-data-secret.yaml
+
+cat >> .gitignore <<'EOF'
+
+# More files with live credentials
+garage.toml
+*.kubeconfig
+custom-values.yaml

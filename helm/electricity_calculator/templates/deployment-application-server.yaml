@@ -1,0 +1,51 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: application-server
+  labels:
+    {{- with .Values.common.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+    microservice: application-server
+    app-version: {{ .Values.applicationServer.appVersion | quote }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      microservice: application-server
+  template:
+    metadata:
+      labels:
+        {{- with .Values.common.labels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        microservice: application-server
+        app-version: {{ .Values.applicationServer.appVersion | quote }}
+    spec:
+      containers:
+      - name: application-server
+        image: "{{ .Values.common.imageRegistry }}/{{ .Values.applicationServer.image.repository }}:{{ .Values.applicationServer.image.tag }}"
+        imagePullPolicy: {{ .Values.common.imagePullPolicy }}
+        ports:
+        - containerPort: {{ .Values.applicationServer.containerPort }}
+        livenessProbe:
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: {{ .Values.applicationServer.containerPort }}
+            path: /api/health
+        readinessProbe:
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: {{ .Values.applicationServer.containerPort }}
+            path: /api/health
+        env:
+        - name: HISTORY_SERVER_URI
+          value: "http://history-server:{{ .Values.historyServer.service.port }}"
+        {{- with .Values.applicationServer.resources }}
+        resources:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}

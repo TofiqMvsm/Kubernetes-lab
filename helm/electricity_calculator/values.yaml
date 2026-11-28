@@ -1,0 +1,67 @@
+imagePullSecrets: []
+
+common:
+  imageRegistry: "registry.hpc.ut.ee/mirror"
+  imagePullPolicy: Always
+  labels:
+    app: electricity-calculator
+    helm.sh/chart: electricity-calculator
+
+priceFetcher:
+  timezone: "Etc/UTC"
+  schedule: "0 12 * * *"
+  image:
+    repository: "tofiqmovsumov/price-fetcher-script"
+    tag: "1.0.1"
+
+historyServer:
+  containerPort: 8080
+  image:
+    repository: "tofiqmovsumov/history-server"
+    tag: "1.0.0"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "250m"
+    limits:
+      memory: "256Mi"
+      cpu: "500m"
+  service:
+    port: 80
+
+applicationServer:
+  appVersion: "1.0"
+  containerPort: 8080
+  image:
+    repository: "tofiqmovsumov/application-server"
+    tag: "1.0.0"
+  resources:
+    requests:
+      memory: "128Mi"
+      cpu: "250m"
+    limits:
+      memory: "256Mi"
+      cpu: "500m"
+  service:
+    port: 80
+    nodePortNumber: 30080
+
+garage:
+  image:
+    repository: "dxflrs/garage"
+    tag: "v2.4.1"
+  region: "garage"
+  bucket: "price-data"
+  persistence:
+    storageClass: "longhorn"
+    size: 4Gi
+  rpcSecret: "CHANGE_ME"
+  adminToken: "CHANGE_ME"
+  accessKey: "CHANGE_ME"
+  secretKey: "CHANGE_ME"
+  resources:
+    requests:
+      memory: "256Mi"
+      cpu: "100m"
+    limits:
+      memory: "512Mi"

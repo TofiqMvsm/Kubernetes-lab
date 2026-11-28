@@ -18,6 +18,15 @@ spec:
         app: electricity-calculator
         microservice: history-server
     spec:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+            - matchExpressions:
+              - key: custom-role
+                operator: In
+                values:
+                - worker
       containers:
       - name: history-server
         image: tofiqmovsumov/history-server:1.0.0
@@ -36,6 +45,20 @@ spec:
             secretKeyRef:
               name: price-data-secret
               key: SECRET_KEY
+        livenessProbe:
+          initialDelaySeconds: 10
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: 8080
+            path: /health
+        readinessProbe:
+          initialDelaySeconds: 15
+          periodSeconds: 5
+          failureThreshold: 5
+          httpGet:
+            port: 8080
+            path: /health
 ---
 apiVersion: v1
 kind: Service
