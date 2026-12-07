@@ -9,7 +9,7 @@ common:
 
 priceFetcher:
   timezone: "Etc/UTC"
-  schedule: "0 12 * * *"
+  schedule: "0 13 * * *"
   image:
     repository: "tofiqmovsumov/price-fetcher-script"
     tag: "1.0.1"

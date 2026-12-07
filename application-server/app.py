@@ -1,11 +1,43 @@
 import os
+import socket
+import time
 from datetime import date, datetime, timedelta
 
 import requests
-from flask import Flask, jsonify, request
+from flask import Flask, Response, jsonify, request
+from prometheus_client import CONTENT_TYPE_LATEST, Counter, Gauge, generate_latest
 
 app = Flask(__name__)
 HISTORY_SERVER_URI = os.environ.get("HISTORY_SERVER_URI", "http://history-server:80")
+
+# Prometheus metrics
+VERSION = os.environ.get("APP_VERSION", "unknown")
+CONTAINER = os.environ.get("POD_NAME", socket.gethostname())
+
+START_TIME = Gauge(
+    "application_server_start_time",
+    "Unix timestamp of when the application started",
+    ["version", "container"],
+)
+START_TIME.labels(version=VERSION, container=CONTAINER).set(int(time.time()))
+
+REQUESTS = Counter(
+    "application_server_requests",  # exposed as application_server_requests_total
+    "Count of requests to the Application Server",
+    ["version", "container", "status_code"],
+)
+
+
+@app.after_request
+def count_request(response):
+    REQUESTS.labels(version=VERSION, container=CONTAINER,
+                    status_code=str(response.status_code)).inc()
+    return response
+
+
+@app.route("/metrics")
+def metrics():
+    return Response(generate_latest(), content_type="text/plain; charset=utf-8")
 
 
 @app.route("/api/health")
@@ -32,6 +64,8 @@ def optimal_prices():
         return jsonify({"error": f"No price data found for {day}"}), 404
 
     rows = resp.json()
+    if not isinstance(rows, list):
+        return jsonify({"error": f"No price data found for {day}"}), 404
     same_day = [r for r in rows if str(r["estonian_time"]).startswith(day)]
     rows = sorted(same_day or rows, key=lambda r: r["timestamp"])
     if not rows:

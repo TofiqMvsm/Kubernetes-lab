@@ -22,12 +22,18 @@ spec:
     spec:
       containers:
       - name: application-server
-        image: tofiqmovsumov/application-server:1.0.0
+        image: tofiqmovsumov/application-server:1.1.0
         ports:
         - containerPort: 8080
         env:
         - name: HISTORY_SERVER_URI
           value: "http://history-server.production.svc.cluster.local:80"
+        - name: APP_VERSION
+          value: "1.1.0"
+        - name: POD_NAME
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.name
         resources:
           requests:
             memory: "128Mi"

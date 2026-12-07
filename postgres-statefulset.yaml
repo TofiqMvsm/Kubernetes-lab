@@ -24,7 +24,7 @@ spec:
         - name: POSTGRES_USER
           value: "test"
         - name: POSTGRES_PASSWORD
-          value: "postgres-password"
+          value: "CHANGE_ME"
         volumeMounts:
         - mountPath: /var/lib/postgresql/data
           name: postgredb
