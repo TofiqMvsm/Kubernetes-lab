@@ -30,6 +30,10 @@ historyServer:
     port: 80
 
 applicationServer:
+  replicas: 3
+  rollingUpdate:
+    maxSurge: 1
+    maxUnavailable: 2
   appVersion: "1.0"
   containerPort: 8080
   image:
@@ -38,7 +42,7 @@ applicationServer:
   resources:
     requests:
       memory: "128Mi"
-      cpu: "250m"
+      cpu: "100m"
     limits:
       memory: "256Mi"
       cpu: "500m"

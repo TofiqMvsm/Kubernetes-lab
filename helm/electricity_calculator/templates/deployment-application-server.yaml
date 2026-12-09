@@ -9,7 +9,12 @@ metadata:
     microservice: application-server
     app-version: {{ .Values.applicationServer.appVersion | quote }}
 spec:
-  replicas: 1
+  replicas: {{ .Values.applicationServer.replicas }}
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: {{ .Values.applicationServer.rollingUpdate.maxSurge }}
+      maxUnavailable: {{ .Values.applicationServer.rollingUpdate.maxUnavailable }}
   selector:
     matchLabels:
       microservice: application-server

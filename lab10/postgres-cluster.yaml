@@ -1,0 +1,27 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: cluster-postgresql
+  namespace: lab10
+spec:
+  instances: 2
+  primaryUpdateStrategy: unsupervised   # update the primary automatically after the replicas
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.6
+
+  resources:
+    requests:
+      cpu: "200m"
+      memory: "250Mi"
+    limits:
+      cpu: "500m"
+      memory: "512Mi"
+
+  storage:
+    pvcTemplate:
+      accessModes:
+        - ReadWriteOnce
+      resources:
+        requests:
+          storage: 2Gi
+      storageClassName: longhorn
+      volumeMode: Filesystem

@@ -10,3 +10,7 @@ history-server/price-data-secret.yaml
 monitoring/kube-state-metrics/
 .env
 *.env
+
+# Upstream manifests (installed from their URL, not stored here)
+lab10/cnpg-*.yaml
+lab10/grafana-dashboard.json
